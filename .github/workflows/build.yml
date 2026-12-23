@@ -33,6 +33,8 @@ jobs:
           EOF
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+            <queries><intent><action android:name="android.speech.RecognitionService"/></intent></queries>
             <application android:label="TK SAAB AI" android:theme="@android:style/Theme.Material.NoActionBar">
               <activity android:name=".MainActivity" android:exported="true">
                 <intent-filter>
@@ -53,6 +55,9 @@ jobs:
           import android.net.Uri;
           import android.os.Bundle;
           import android.speech.RecognizerIntent;
+          import android.speech.SpeechRecognizer;
+          import android.speech.RecognitionListener;
+          import android.content.pm.PackageManager;
           import android.speech.tts.TextToSpeech;
           import android.view.Gravity;
           import android.widget.LinearLayout;
@@ -63,6 +68,7 @@ jobs:
           public class MainActivity extends Activity {
               TextToSpeech tts;
               TextView info;
+              SpeechRecognizer ear;
 
               @Override
               protected void onCreate(Bundle b) {
@@ -95,20 +101,35 @@ jobs:
                   tts = new TextToSpeech(this, s -> {
                       if (s == TextToSpeech.SUCCESS) tts.setLanguage(new Locale("hi", "IN"));
                   });
-                  orb.setOnClickListener(v -> {
-                      Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-                      i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-                      i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN");
-                      try { startActivityForResult(i, 1); }
-                      catch (Exception e) { say("वॉइस सर्विस नहीं मिली"); }
+                  orb.setOnClickListener(v -> listen());
+                  ear = SpeechRecognizer.createSpeechRecognizer(this);
+                  ear.setRecognitionListener(new RecognitionListener() {
+                      public void onReadyForSpeech(Bundle p) { info.setText("Sun rahi hoon..."); }
+                      public void onResults(Bundle res) {
+                          ArrayList<String> r = res.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                          if (r != null && !r.isEmpty()) run(r.get(0).toLowerCase(Locale.ROOT));
+                      }
+                      public void onError(int e) { info.setText("Samajh nahi aaya, dobara dabao (" + e + ")"); }
+                      public void onRmsChanged(float db) { float z = 1f + Math.max(0, db) / 60f; orb.setScaleX(z); orb.setScaleY(z); }
+                      public void onEndOfSpeech() { orb.setScaleX(1); orb.setScaleY(1); }
+                      public void onBeginningOfSpeech() {}
+                      public void onBufferReceived(byte[] x) {}
+                      public void onPartialResults(Bundle x) {}
+                      public void onEvent(int t, Bundle x) {}
                   });
               }
 
-              @Override
-              protected void onActivityResult(int code, int result, Intent data) {
-                  if (code != 1 || result != RESULT_OK || data == null) return;
-                  ArrayList<String> r = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
-                  if (r != null && !r.isEmpty()) run(r.get(0).toLowerCase(Locale.ROOT));
+              void listen() {
+                  if (checkSelfPermission("android.permission.RECORD_AUDIO") != PackageManager.PERMISSION_GRANTED) {
+                      requestPermissions(new String[]{"android.permission.RECORD_AUDIO"}, 2);
+                      return;
+                  }
+                  tts.stop();
+                  Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                  i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                  i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN");
+                  ear.cancel();
+                  ear.startListening(i);
               }
 
               void run(String t) {
@@ -153,6 +174,7 @@ jobs:
               @Override
               protected void onDestroy() {
                   tts.shutdown();
+                  ear.destroy();
                   super.onDestroy();
               }
           }
